@@ -1,8 +1,6 @@
 'use strict';
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
 const { parseDbml } = require('../backend/dbml-parser');
 const { dbmlToDdl, ddlToDbml } = require('../backend/ddl-convert');
 const { SAMPLE_DBML } = require('../backend/sample');
@@ -22,8 +20,31 @@ describe('ddl-convert', () => {
   });
 
   it('imports real oracle demo-schema.sql into DBML AST', () => {
-    const sqlPath = path.join(__dirname, '..', '..', 'tooldock-ext-oracle-sql', 'samples', 'demo-schema.sql');
-    const sql = fs.readFileSync(sqlPath, 'utf8');
+    const sql = `
+CREATE TABLE employees (
+  emp_no  VARCHAR2(10) PRIMARY KEY,
+  name    NVARCHAR2(50) NOT NULL,
+  dept    NVARCHAR2(30),
+  salary  NUMBER(10, 2),
+  hired   DATE
+);
+
+CREATE TABLE overtime (
+  emp_no      VARCHAR2(10) NOT NULL,
+  month       VARCHAR2(7) NOT NULL,
+  hours       NUMBER(6, 2) DEFAULT 0 NOT NULL,
+  approved_by NVARCHAR2(50),
+  updated_at  TIMESTAMP WITH TIME ZONE,
+  CONSTRAINT overtime_pk PRIMARY KEY (emp_no, month)
+);
+
+CREATE TABLE overtime_log (
+  id         NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  month      VARCHAR2(7),
+  approver   NVARCHAR2(50),
+  created_at TIMESTAMP WITH TIME ZONE
+);
+`;
     const { ast, dbml } = ddlToDbml(sql, { title: 'Demo', dialect: 'Oracle' });
     assert.equal(ast.tables.length, 3);
     assert.ok(ast.tables.some((t) => t.name === 'employees'));

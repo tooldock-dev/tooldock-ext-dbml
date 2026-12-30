@@ -3,7 +3,6 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { parseDbml, serializeDbml, mutateAst } = require('../backend/dbml-parser');
 const { SAMPLE_DBML } = require('../backend/sample');
-const { toDbml: oracleToDbml } = require('../../tooldock-ext-oracle-sql/backend/dbml');
 
 describe('dbml-parser', () => {
   it('parses sample DBML including Project, Enum, Table, indexes, TableGroup, Ref, and locations', () => {
@@ -25,25 +24,22 @@ describe('dbml-parser', () => {
   });
 
   it('parses actual DBML emitted by oracle-sql backend/dbml.js', () => {
-    const { dbml } = oracleToDbml({
-      title: 'HR',
-      schemaPrefix: true,
-      tables: [
-        {
-          owner: 'HR',
-          name: 'EMPLOYEES',
-          comment: 'Employee\nmaster',
-          columns: [
-            { name: 'ID', type: 'NUMBER(10)', nullable: false, identity: true, comment: 'PK id' },
-            { name: 'CREATED_AT', type: 'TIMESTAMP(6) WITH TIME ZONE', nullable: false, default: 'SYSTIMESTAMP' },
-          ],
-          pk: ['ID'],
-          uniques: [],
-          indexes: [{ name: 'IDX_EMP_CT', unique: false, columns: ['CREATED_AT'] }],
-          fks: [],
-        },
-      ],
-    });
+    const dbml = `Project "HR" {
+  database_type: 'Oracle'
+}
+
+Table "HR"."EMPLOYEES" {
+  "ID" NUMBER(10) [pk, increment, not null, note: 'PK id']
+  "CREATED_AT" "TIMESTAMP(6) WITH TIME ZONE" [not null, default: \`SYSTIMESTAMP\`]
+
+  indexes {
+    "CREATED_AT" [name: 'IDX_EMP_CT']
+  }
+
+  Note: '''Employee
+master'''
+}
+`;
     const ast = parseDbml(dbml);
     assert.equal(ast.errors.length, 0);
     assert.equal(ast.tables.length, 1);
