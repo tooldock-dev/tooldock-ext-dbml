@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>DBML 編輯與查詢工具</title>
+  <link rel="stylesheet" href="tooldock://sdk/ui-base.css">
+  <style>
+    html, body { height: 100%; }
+    body { display: grid; grid-template-columns: var(--side, 250px) minmax(0, 1fr); overflow: hidden; }
+    body.side-hidden { --side: 0px; }
+    body.side-hidden #side { display: none; }
+
+    :root {
+      --syn-keyword: #569cd6; --syn-type: #4ec9b0; --syn-func: #dcdcaa; --syn-string: #ce9178; --syn-ident: #9cdcfe;
+      --syn-number: #b5cea8; --syn-comment: #6a9955; --syn-bind: #c586c0; --syn-operator: #d4d4d4;
+      --syn-active-line: rgba(255, 255, 255, .04); --syn-selection: rgba(38, 79, 120, .85); --syn-match: rgba(255, 255, 255, .1);
+      --card-bg: #1e242c; --card-head: #2b4c7e; --card-border: #3a4556; --edge-color: #6b8cae; --edge-hi: #58a6ff;
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --syn-keyword: #0000ff; --syn-type: #267f99; --syn-func: #795e26; --syn-string: #a31515; --syn-ident: #001080;
+        --syn-number: #098658; --syn-comment: #008000; --syn-bind: #af00db; --syn-operator: #3b3b3b;
+        --syn-active-line: rgba(0, 0, 0, .035); --syn-selection: #add6ff; --syn-match: rgba(0, 0, 0, .08);
+        --card-bg: #ffffff; --card-head: #1f4e79; --card-border: #cbd5e1; --edge-color: #64748b; --edge-hi: #0284c7;
+      }
+    }
+
+    #side { border-right: 1px solid var(--border); background: var(--bg-elevated); display: flex; flex-direction: column; min-height: 0; }
+    #sideTabs { display: flex; border-bottom: 1px solid var(--border); }
+    #sideTabs button { flex: 1; border-radius: 0; background: transparent; color: var(--fg-muted); border-bottom: 2px solid transparent; min-height: 32px; font-size: 12px; }
+    #sideTabs button.on { color: var(--fg-strong); border-bottom-color: var(--accent); }
+    #sideTabs .count { display: inline-block; min-width: 15px; padding: 0 4px; margin-left: 3px; border-radius: 8px; background: var(--warn); color: #111; font-size: 10px; line-height: 15px; }
+    #sideTabs .count.err { background: var(--err); color: #fff; }
+    #sideTabs .count[hidden] { display: none; }
+    .sidePane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .sidePane[hidden] { display: none; }
+    .sideBar { display: flex; gap: 4px; padding: 8px; align-items: center; }
+    .sideBar input { flex: 1; min-width: 0; min-height: 24px; font-size: 12px; }
+    .sideBar button { min-height: 24px; padding: 0 8px; font-size: 12px; }
+    .list { flex: 1; overflow: auto; font-size: 12.5px; }
+    .item { display: flex; gap: 6px; align-items: center; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+    .item:hover { background: var(--bg-hover); }
+    .item.sel { background: var(--bg-active); color: var(--fg-strong); }
+    .item .n { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .item .c { color: var(--fg-faint); font-size: 11px; }
+    .item button.del { visibility: hidden; min-height: 18px; padding: 0 4px; font-size: 11px; }
+    .item:hover button.del { visibility: visible; }
+    .secTitle { padding: 8px 10px 3px; font-size: 11px; color: var(--fg-faint); font-weight: 600; text-transform: uppercase; }
+    .issue { padding: 6px 10px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 12px; line-height: 1.45; }
+    .issue:hover { background: var(--bg-hover); }
+    .issue.error { border-left: 3px solid var(--err); }
+    .issue.warn { border-left: 3px solid var(--warn); }
+    .issue.info { border-left: 3px solid var(--info); }
+    .sideEmpty { padding: 18px 12px; color: var(--fg-faint); font-size: 12px; text-align: center; }
+
+    #mainCol { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .bar { display: flex; gap: 6px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--border); flex-wrap: nowrap; }
+    .bar button { min-height: 24px; padding: 2px 9px; font-size: 12.5px; }
+    .bar .spacer { flex: 1; }
+    .seg { display: flex; border: 1px solid var(--border-strong); border-radius: 5px; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; background: transparent; color: var(--fg-muted); min-height: 24px; padding: 0 9px; }
+    .seg button.on { background: var(--accent); color: #fff; }
+    #docTitle { font-weight: 600; color: var(--fg-strong); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    #work { flex: 1; display: flex; min-height: 0; position: relative; overflow: hidden; }
+    #editorPane { width: 42%; min-width: 240px; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+    #editorPane[hidden], #diagramPane[hidden], #queryPane[hidden] { display: none; }
+    #cmHost { flex: 1; min-height: 0; overflow: hidden; }
+    #vSplitter { width: 5px; cursor: col-resize; background: transparent; flex: none; }
+    #vSplitter:hover { background: var(--accent); }
+    #vSplitter[hidden] { display: none; }
+
+    #diagramPane { flex: 1; position: relative; overflow: hidden; background: var(--bg-sunken); min-width: 0; }
+    #diagramSvg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+    #diagramSvg.panning { cursor: grabbing; }
+    #diagBar { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; background: var(--bg-elevated); padding: 4px; border: 1px solid var(--border-strong); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+    #diagBar button { min-height: 24px; padding: 0 8px; font-size: 12px; }
+    #inspector { position: absolute; top: 10px; right: 10px; width: 280px; max-height: calc(100% - 64px); overflow: auto; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 8px; padding: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.3); font-size: 12.5px; }
+    #inspector[hidden] { display: none; }
+
+    #queryPane { flex: 1; overflow: auto; padding: 16px 20px; min-width: 0; }
+    .qtabs { display: flex; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .qtabs button.on { background: var(--accent); color: #fff; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 12px; }
+    .chips button { min-height: 22px; padding: 0 8px; font-size: 11px; border-radius: 12px; }
+    .qgrid { width: 100%; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+    .sqlPreview { width: 100%; box-sizing: border-box; height: 240px; font-family: var(--mono); font-size: 12px; }
+
+    .menu { position: relative; z-index: 5; }
+    .menuList { position: absolute; right: 0; top: 28px; min-width: 190px; padding: 4px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+    .menuList[hidden] { display: none; }
+    .menuList button { display: block; width: 100%; text-align: left; background: transparent; color: var(--fg); min-height: 28px; }
+    .menuList button:hover { background: var(--bg-hover); }
+
+    #foot { display: flex; gap: 12px; padding: 4px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--fg-muted); }
+
+    dialog { background: var(--bg-elevated); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 8px; padding: 18px 20px; width: min(620px, 94vw); max-height: 90vh; overflow: auto; }
+    dialog.wide { width: min(860px, 95vw); }
+    dialog::backdrop { background: rgba(0, 0, 0, .45); }
+    dialog h2 { margin-top: 0; }
+    .f { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .f input, .f textarea, .f select { width: 100%; }
+    .wtable { max-height: 40vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 10px; }
+    .wtable table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .wtable th { position: sticky; top: 0; background: var(--bg-elevated); text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
+    .wtable td { padding: 3px 5px; border-bottom: 1px solid var(--border); }
+    .wtable td input:not([type=checkbox]) { width: 100%; min-height: 24px; font-size: 12px; }
+    .wfoot { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+    .wfoot .spacer { flex: 1; }
+  </style>
+</head>
+<body>
+  <aside id="side">
+    <div id="sideTabs">
+      <button class="on" data-pane="schema">結構</button>
+      <button data-pane="docs">文件</button>
+      <button data-pane="issues">問題<span class="count" id="issueCount" hidden></span></button>
+    </div>
+    <div class="sidePane" id="pane-schema">
+      <div class="sideBar"><input id="sideFilter" placeholder="篩選資料表 / 列舉"></div>
+      <div class="list" id="schemaTree"></div>
+    </div>
+    <div class="sidePane" id="pane-docs" hidden>
+      <div class="sideBar">
+        <button id="newDocBtn">＋ 新文件</button>
+        <button class="ghost" id="openDbmlBtn">開檔</button>
+      </div>
+      <div class="list" id="docList"></div>
+    </div>
+    <div class="sidePane" id="pane-issues" hidden>
+      <div class="list" id="issueList"></div>
+    </div>
+  </aside>
+
+  <section id="mainCol">
+    <div class="bar">
+      <button class="ghost" id="toggleSide">☰</button>
+      <span id="docTitle">示範結構.dbml</span>
+      <div class="seg" id="modeSeg">
+        <button data-mode="split" class="on">分割</button>
+        <button data-mode="edit">編輯</button>
+        <button data-mode="diagram">ER 圖</button>
+        <button data-mode="query">查詢與目錄</button>
+      </div>
+      <span class="spacer"></span>
+      <button class="secondary" id="addTableBtn">＋ 資料表</button>
+      <button class="secondary" id="addRefBtn">＋ 關聯</button>
+      <button class="ghost" id="formatBtn">排版</button>
+      <button class="ghost" id="importDdlBtn">匯入 DDL</button>
+      <span class="menu">
+        <button class="ghost" id="exportBtn">匯出 ▾</button>
+        <div class="menuList" id="exportMenu" hidden>
+          <button data-exp="ddl">SQL DDL…</button>
+          <button data-exp="svg">SVG 圖片…</button>
+          <button data-exp="png">PNG 圖片…</button>
+          <button data-exp="pdf">PDF 資料字典…</button>
+          <button data-exp="dbml">另存 .dbml…</button>
+        </div>
+      </span>
+      <button id="saveBtn">儲存</button>
+    </div>
+
+    <div id="work">
+      <div id="editorPane"><div id="cmHost"></div></div>
+      <div id="vSplitter"></div>
+      <div id="diagramPane">
+        <svg id="diagramSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="inspector" hidden></div>
+        <div id="diagBar">
+          <button class="ghost" id="zOut" title="縮小">−</button>
+          <span id="zPct" style="font-size:11px;align-self:center;min-width:38px;text-align:center">100%</span>
+          <button class="ghost" id="zIn" title="放大">＋</button>
+          <button class="ghost" id="zFit">適合畫面</button>
+          <button class="ghost" id="zLayout">自動排版</button>
+        </div>
+      </div>
+      <div id="queryPane" hidden></div>
+    </div>
+    <div id="foot"><span id="footLeft"></span><span style="flex:1"></span><span id="footRight"></span></div>
+  </section>
+
+  <dialog id="modalDlg"></dialog>
+
+  <script src="tooldock://sdk/ui-sdk.js"></script>
+  <script src="vendor/dbml-editor.js"></script>
+  <script src="diagram.js"></script>
+  <script src="visual-editor.js"></script>
+  <script src="query-pane.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
